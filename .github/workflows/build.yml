@@ -1,0 +1,50 @@
+# Собирает приложение formulas из formulas_full.zip (лежит в корне репозитория).
+# Запуск: вкладка Actions -> Build formulas -> Run workflow (или сам при загрузке нового zip).
+name: Build formulas
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - formulas_full.zip
+      - .github/workflows/build.yml
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Unpack
+        run: unzip -q formulas_full.zip
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv7em-none-eabi
+          components: llvm-tools
+
+      - name: Put resvg on PATH
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/resvg.tar.gz" \
+            https://github.com/linebender/resvg/releases/download/v0.49.0/resvg-linux-x86_64.tar.gz
+          echo "216637e75e909e53e3098b0875cd5f7da2fdc8b4359771b4a29b539afff9d3f5  $RUNNER_TEMP/resvg.tar.gz" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/resvg.tar.gz" -C "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - uses: astral-sh/setup-uv@v10.3.3
+
+      - name: Build
+        working-directory: apps-main
+        run: make build APP=formulas
+
+      - name: Tests (a failure here does not stop the file)
+        working-directory: apps-main
+        continue-on-error: true
+        run: make test APP=formulas
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: formulas
+          path: apps-main/target/formulas.wp2app
+          if-no-files-found: error
